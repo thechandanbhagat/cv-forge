@@ -1,4 +1,5 @@
 import { UserProfile, ParsedJobRequirements } from "./job-parser.js";
+import { calculateTotalExperience } from "./experience.js";
 
 /**
  * Interface for email template data
@@ -229,25 +230,4 @@ Best regards,
 ${fullName}
 ${userProfile.personalInfo.email}
 ${userProfile.personalInfo.phone || ''}`;
-}
-
-/**
- * Calculate total years of experience
- */
-function calculateTotalExperience(experience: UserProfile['experience']): number {
-  if (!experience || experience.length === 0) return 0;
-
-  let totalMonths = 0;
-  experience.forEach(exp => {
-    const startDate = new Date(exp.startDate);
-    const endDate = exp.endDate ? new Date(exp.endDate) : new Date();
-    
-    if (!isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
-      const months = (endDate.getFullYear() - startDate.getFullYear()) * 12 + 
-                    (endDate.getMonth() - startDate.getMonth());
-      totalMonths += Math.max(0, months);
-    }
-  });
-
-  return Math.max(1, Math.round(totalMonths / 12));
 }

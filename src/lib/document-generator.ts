@@ -3,47 +3,51 @@ import { mdToPdf } from "md-to-pdf";
 import { promises as fs } from "fs";
 import path from "path";
 import os from "os";
+import { z } from "zod";
+import { debugLog } from "./debug.js";
 
-export interface CVData {
-  personalInfo: {
-    fullName: string;
-    email: string;
-    phone?: string;
-    location?: string;
-    linkedIn?: string;
-    github?: string;
-    website?: string;
-  };
-  summary: string;
-  skills: {
-    technical: string[];
-    soft?: string[];
-    languages?: string[];
-    certifications?: string[];
-  };
-  experience: Array<{
-    jobTitle: string;
-    company: string;
-    location?: string;
-    duration: string;
-    description?: string;
-    achievements: string[];
-  }>;
-  education: Array<{
-    degree: string;
-    institution: string;
-    location?: string;
-    graduationYear: string;
-    gpa?: string;
-    honors?: string[];
-  }>;
-  projects?: Array<{
-    name: string;
-    description: string;
-    technologies: string[];
-    url?: string;
-  }>;
-}
+export const CVDataSchema = z.object({
+  personalInfo: z.object({
+    fullName: z.string().min(1),
+    email: z.string().min(1),
+    phone: z.string().optional(),
+    location: z.string().optional(),
+    linkedIn: z.string().optional(),
+    github: z.string().optional(),
+    website: z.string().optional()
+  }),
+  summary: z.string(),
+  skills: z.object({
+    technical: z.array(z.string()),
+    soft: z.array(z.string()).optional(),
+    languages: z.array(z.string()).optional(),
+    certifications: z.array(z.string()).optional()
+  }),
+  experience: z.array(z.object({
+    jobTitle: z.string(),
+    company: z.string(),
+    location: z.string().optional(),
+    duration: z.string(),
+    description: z.string().optional(),
+    achievements: z.array(z.string())
+  })),
+  education: z.array(z.object({
+    degree: z.string(),
+    institution: z.string(),
+    location: z.string().optional(),
+    graduationYear: z.string(),
+    gpa: z.string().optional(),
+    honors: z.array(z.string()).optional()
+  })),
+  projects: z.array(z.object({
+    name: z.string(),
+    description: z.string(),
+    technologies: z.array(z.string()),
+    url: z.string().optional()
+  })).optional()
+});
+
+export type CVData = z.infer<typeof CVDataSchema>;
 
 export enum OutputFormat {
   MARKDOWN = "markdown",
@@ -54,22 +58,19 @@ export enum OutputFormat {
 /**
  * Convert CV data to Markdown format
  */
-export function formatCVAsMarkdown(cvData: any): string {
-  // Validate that we have the required data structure
-  if (!cvData || typeof cvData !== 'object') {
-    throw new Error('Invalid CV data: Expected an object');
+export function formatCVAsMarkdown(cvData: CVData): string {
+  if (!cvData || typeof cvData !== "object") {
+    throw new Error("Invalid CV data: Expected an object");
   }
-  
+
   if (!cvData.personalInfo || !cvData.personalInfo.fullName) {
-    throw new Error('Invalid CV data: Missing personalInfo.fullName');
+    throw new Error("Invalid CV data: Missing personalInfo.fullName");
   }
-  
+
   let markdown = "";
-  
-  // Header
+
   markdown += `# ${cvData.personalInfo.fullName}\n\n`;
-  
-  // Contact Information
+
   const contactInfo = [
     cvData.personalInfo.email,
     cvData.personalInfo.phone,
@@ -78,62 +79,58 @@ export function formatCVAsMarkdown(cvData: any): string {
     cvData.personalInfo.github,
     cvData.personalInfo.website
   ].filter(Boolean);
-  
+
   if (contactInfo.length > 0) {
     markdown += `**Contact:** ${contactInfo.join(" | ")}\n\n`;
   }
-  
+
   markdown += "---\n\n";
-  
-  // Professional Summary
+
   markdown += "## Professional Summary\n\n";
   markdown += `${cvData.summary}\n\n`;
-  
-  // Skills
+
   markdown += "## Skills\n\n";
-  
-  if (cvData.skills && typeof cvData.skills === 'object') {
+
+  if (cvData.skills && typeof cvData.skills === "object") {
     if (cvData.skills.technical && Array.isArray(cvData.skills.technical) && cvData.skills.technical.length > 0) {
       markdown += `**Technical Skills:** ${cvData.skills.technical.join(", ")}\n\n`;
     }
-    
+
     if (cvData.skills.soft && Array.isArray(cvData.skills.soft) && cvData.skills.soft.length > 0) {
       markdown += `**Soft Skills:** ${cvData.skills.soft.join(", ")}\n\n`;
     }
-    
+
     if (cvData.skills.languages && Array.isArray(cvData.skills.languages) && cvData.skills.languages.length > 0) {
       markdown += `**Languages:** ${cvData.skills.languages.join(", ")}\n\n`;
     }
-    
+
     if (cvData.skills.certifications && Array.isArray(cvData.skills.certifications) && cvData.skills.certifications.length > 0) {
       markdown += `**Certifications:** ${cvData.skills.certifications.join(", ")}\n\n`;
     }
   }
-  
-  // Experience
+
   markdown += "## Experience\n\n";
   if (cvData.experience && Array.isArray(cvData.experience)) {
-    cvData.experience.forEach((exp: any) => {
+    cvData.experience.forEach((exp) => {
       if (!exp.jobTitle || !exp.company) {
         return;
       }
-      
+
       markdown += `### ${exp.jobTitle} | ${exp.company}\n`;
-      
+
       const expDetails = [exp.location, exp.duration].filter(Boolean);
       if (expDetails.length > 0) {
         markdown += `*${expDetails.join(" | ")}*\n\n`;
       }
-      
+
       if (exp.description) {
         markdown += `${exp.description}\n\n`;
       }
-      
+
       if (exp.achievements && Array.isArray(exp.achievements) && exp.achievements.length > 0) {
         markdown += "**Key Achievements:**\n";
-        exp.achievements.forEach((achievement: any) => {
-          if (typeof achievement === 'string') {
-            // Remove markdown formatting from achievements for cleaner output
+        exp.achievements.forEach((achievement) => {
+          if (typeof achievement === "string") {
             const cleanAchievement = achievement.replace(/\*\*(.*?)\*\*/g, "$1");
             markdown += `- ${cleanAchievement}\n`;
           }
@@ -142,72 +139,68 @@ export function formatCVAsMarkdown(cvData: any): string {
       }
     });
   }
-  
-  // Education
+
   markdown += "## Education\n\n";
   if (cvData.education && Array.isArray(cvData.education)) {
-    cvData.education.forEach((edu: any) => {
+    cvData.education.forEach((edu) => {
       if (!edu.degree || !edu.institution) {
         return;
       }
-      
+
       markdown += `### ${edu.degree}\n`;
       markdown += `**${edu.institution}**`;
-      
+
       const eduDetails = [edu.location, edu.graduationYear];
       if (edu.gpa) eduDetails.push(`GPA: ${edu.gpa}`);
-      
+
       if (eduDetails.filter(Boolean).length > 0) {
         markdown += ` | *${eduDetails.filter(Boolean).join(" | ")}*`;
       }
       markdown += "\n\n";
-      
+
       if (edu.honors && Array.isArray(edu.honors) && edu.honors.length > 0) {
         markdown += `**Honors:** ${edu.honors.join(", ")}\n\n`;
       }
     });
   }
-  
-  // Projects
+
   if (cvData.projects && Array.isArray(cvData.projects) && cvData.projects.length > 0) {
     markdown += "## Projects\n\n";
-    cvData.projects.forEach((project: any) => {
+    cvData.projects.forEach((project) => {
       if (!project.name || !project.description) {
         return;
       }
-      
+
       markdown += `### ${project.name}\n`;
-      
+
       if (project.url) {
         markdown += `*Project URL: ${project.url}*\n\n`;
       }
-      
+
       markdown += `${project.description}\n\n`;
-      
+
       if (project.technologies && Array.isArray(project.technologies)) {
         markdown += `**Technologies:** ${project.technologies.join(", ")}\n\n`;
       }
     });
   }
-  
+
   return markdown;
 }
 
 /**
  * Convert CV data to HTML format
  */
-export function formatCVAsHTML(cvData: any): string {
-  // Validation is handled in formatCVAsMarkdown
+export function formatCVAsHTML(cvData: CVData): string {
   const markdown = formatCVAsMarkdown(cvData);
   const md = new MarkdownIt({
     html: true,
     linkify: true,
     typographer: true
   });
-  
+
   const htmlContent = md.render(markdown);
-  
-  // Wrap in a complete HTML document with professional styling
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -284,9 +277,6 @@ export function formatCVAsHTML(cvData: any): string {
 </html>`;
 }
 
-/**
- * Generate CV document in specified format
- */
 export interface PDFOptions {
   pageSize?: string;
   margins?: {
@@ -297,60 +287,18 @@ export interface PDFOptions {
   };
 }
 
-export async function generateDocument(
-  cvData: any,
-  outputPath: string,
-  fileName: string,
-  format: OutputFormat = OutputFormat.PDF,
-  pdfOptions?: PDFOptions
-): Promise<string> {
-  // Ensure output directory exists
-  await fs.mkdir(outputPath, { recursive: true });
-  
-  const baseName = fileName.replace(/\.[^/.]+$/, ""); // Remove extension if present
-  
-  switch (format) {
-    case OutputFormat.MARKDOWN: {
-      const markdown = formatCVAsMarkdown(cvData);
-      const filePath = path.join(outputPath, `${baseName}.md`);
-      await fs.writeFile(filePath, markdown, 'utf-8');
-      return filePath;
-    }
-    
-    case OutputFormat.HTML: {
-      const html = formatCVAsHTML(cvData);
-      const filePath = path.join(outputPath, `${baseName}.html`);
-      await fs.writeFile(filePath, html, 'utf-8');
-      return filePath;
-    }
-    
-    case OutputFormat.PDF: {
-      const markdown = formatCVAsMarkdown(cvData);
-      const filePath = path.resolve(outputPath, `${baseName}.pdf`);
-      
-      console.error(`[DEBUG document-generator] outputPath parameter: ${outputPath}`);
-      console.error(`[DEBUG document-generator] baseName: ${baseName}`);
-      console.error(`[DEBUG document-generator] resolved filePath: ${filePath}`);
-      
-      try {
-        // Ensure output directory exists
-        await fs.mkdir(outputPath, { recursive: true });
-        console.error(`[DEBUG document-generator] Created directory: ${outputPath}`);
-        
-        // Create a temporary CSS file
-        const tempCssPath = path.join(os.tmpdir(), `cv-style-${Date.now()}.css`);
-        
-        // Get font configuration from environment variables
-        // MS Word 10pt ≈ 13.33px, 9pt ≈ 12px
-        const baseFontSize = process.env.PDF_BASE_FONT_SIZE || '12px';
-        const lineHeight = process.env.PDF_LINE_HEIGHT || '1.4';
-        const h1FontSize = process.env.PDF_H1_FONT_SIZE || '20px';
-        const h2FontSize = process.env.PDF_H2_FONT_SIZE || '15px';
-        const h3FontSize = process.env.PDF_H3_FONT_SIZE || '13px';
-        const paragraphSpacing = process.env.PDF_PARAGRAPH_SPACING || '8px';
-        const sectionSpacing = process.env.PDF_SECTION_SPACING || '12px';
-        
-        const cssContent = `body {
+async function createTemporaryPdfStylesheet(): Promise<string> {
+  const tempCssPath = path.join(os.tmpdir(), `cv-style-${Date.now()}-${Math.random().toString(36).slice(2)}.css`);
+
+  const baseFontSize = process.env.PDF_BASE_FONT_SIZE || "12px";
+  const lineHeight = process.env.PDF_LINE_HEIGHT || "1.4";
+  const h1FontSize = process.env.PDF_H1_FONT_SIZE || "20px";
+  const h2FontSize = process.env.PDF_H2_FONT_SIZE || "15px";
+  const h3FontSize = process.env.PDF_H3_FONT_SIZE || "13px";
+  const paragraphSpacing = process.env.PDF_PARAGRAPH_SPACING || "8px";
+  const sectionSpacing = process.env.PDF_SECTION_SPACING || "12px";
+
+  const cssContent = `body {
           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Calibri', sans-serif;
           font-size: ${baseFontSize};
           line-height: ${lineHeight};
@@ -410,67 +358,119 @@ export async function generateDocument(
           border: none;
           border-top: 1px solid #ecf0f1;
           margin: 20px 0;
+        }
+        pre, code {
+          white-space: pre-wrap;
+          font-family: inherit;
         }`;
-        
-        await fs.writeFile(tempCssPath, cssContent, 'utf-8');
-        
-        console.error(`[DEBUG document-generator] About to call mdToPdf with dest: ${filePath}`);
-        
-        // Get page size and margins from options or environment variables
-        const pageSize = pdfOptions?.pageSize || process.env.PDF_PAGE_SIZE || 'A4';
-        const margins = {
-          top: pdfOptions?.margins?.top || process.env.PDF_MARGIN_TOP || '10mm',
-          right: pdfOptions?.margins?.right || process.env.PDF_MARGIN_RIGHT || '10mm',
-          bottom: pdfOptions?.margins?.bottom || process.env.PDF_MARGIN_BOTTOM || '10mm',
-          left: pdfOptions?.margins?.left || process.env.PDF_MARGIN_LEFT || '10mm'
-        };
 
-        console.error(`[DEBUG document-generator] Using page size: ${pageSize}`);
-        console.error(`[DEBUG document-generator] Using margins: ${JSON.stringify(margins)}`);
+  await fs.writeFile(tempCssPath, cssContent, "utf-8");
+  return tempCssPath;
+}
 
-        // Generate PDF with the temporary CSS file
-        const pdf = await mdToPdf(
-          { content: markdown },
-          {
-            dest: filePath,
-            pdf_options: {
-              format: pageSize as any,
-              margin: margins,
-              printBackground: true
-            },
-            launch_options: {
-              args: ['--no-sandbox', '--disable-setuid-sandbox']
-            },
-            stylesheet: [tempCssPath]
-          }
-        );
-        
-        // Clean up temporary CSS file
-        try {
-          await fs.unlink(tempCssPath);
-        } catch (cleanupError) {
-          // Ignore cleanup errors
-        }
-        
-        // Verify the PDF was created
-        if (!pdf || !pdf.filename) {
-          throw new Error(`PDF generation failed - no output file created`);
-        }
-        
-        // Verify file exists
-        try {
-          await fs.access(filePath);
-          return filePath;
-        } catch (accessError) {
-          throw new Error(`PDF file was not created at ${filePath}`);
-        }
-        
-      } catch (error) {
-        throw new Error(`PDF generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+/**
+ * Generate a PDF from raw markdown content (CV, cover letter, or other docs).
+ */
+export async function generatePdfFromMarkdown(
+  markdown: string,
+  outputPath: string,
+  fileName: string,
+  pdfOptions?: PDFOptions
+): Promise<string> {
+  await fs.mkdir(outputPath, { recursive: true });
+
+  const baseName = fileName.replace(/\.[^/.]+$/, "");
+  const filePath = path.resolve(outputPath, `${baseName}.pdf`);
+  const tempCssPath = await createTemporaryPdfStylesheet();
+
+  debugLog(`Generating PDF at: ${filePath}`);
+
+  try {
+    const pageSize = pdfOptions?.pageSize || process.env.PDF_PAGE_SIZE || "A4";
+    const margins = {
+      top: pdfOptions?.margins?.top || process.env.PDF_MARGIN_TOP || "10mm",
+      right: pdfOptions?.margins?.right || process.env.PDF_MARGIN_RIGHT || "10mm",
+      bottom: pdfOptions?.margins?.bottom || process.env.PDF_MARGIN_BOTTOM || "10mm",
+      left: pdfOptions?.margins?.left || process.env.PDF_MARGIN_LEFT || "10mm"
+    };
+
+    debugLog(`PDF page size: ${pageSize}; margins: ${JSON.stringify(margins)}`);
+
+    const pdf = await mdToPdf(
+      { content: markdown },
+      {
+        dest: filePath,
+        pdf_options: {
+          format: pageSize as "A4" | "Letter" | "Legal",
+          margin: margins,
+          printBackground: true
+        },
+        launch_options: {
+          args: ["--no-sandbox", "--disable-setuid-sandbox"]
+        },
+        stylesheet: [tempCssPath]
       }
+    );
+
+    if (!pdf || !pdf.filename) {
+      throw new Error("PDF generation failed - no output file created");
     }
-    
-    default:
-      throw new Error(`Unsupported format: ${format}`);
+
+    await fs.access(filePath);
+    return filePath;
+  } catch (error) {
+    throw new Error(`PDF generation failed: ${error instanceof Error ? error.message : "Unknown error"}`);
+  } finally {
+    try {
+      await fs.unlink(tempCssPath);
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+}
+
+/**
+ * Generate CV document in specified format
+ */
+export async function generateDocument(
+  cvData: CVData,
+  outputPath: string,
+  fileName: string,
+  format: OutputFormat = OutputFormat.PDF,
+  pdfOptions?: PDFOptions
+): Promise<string> {
+  await fs.mkdir(outputPath, { recursive: true });
+
+  const baseName = fileName.replace(/\.[^/.]+$/, "");
+  const parsed = CVDataSchema.safeParse(cvData);
+  if (!parsed.success) {
+    throw new Error(`Invalid CV data: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+  }
+  const validCvData = parsed.data;
+
+  switch (format) {
+    case OutputFormat.MARKDOWN: {
+      const markdown = formatCVAsMarkdown(validCvData);
+      const filePath = path.join(outputPath, `${baseName}.md`);
+      await fs.writeFile(filePath, markdown, "utf-8");
+      return filePath;
+    }
+
+    case OutputFormat.HTML: {
+      const html = formatCVAsHTML(validCvData);
+      const filePath = path.join(outputPath, `${baseName}.html`);
+      await fs.writeFile(filePath, html, "utf-8");
+      return filePath;
+    }
+
+    case OutputFormat.PDF: {
+      const markdown = formatCVAsMarkdown(validCvData);
+      return generatePdfFromMarkdown(markdown, outputPath, baseName, pdfOptions);
+    }
+
+    default: {
+      const _exhaustive: never = format;
+      throw new Error(`Unsupported format: ${_exhaustive}`);
+    }
   }
 }
