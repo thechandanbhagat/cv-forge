@@ -1,4 +1,5 @@
 import { UserProfile, ParsedJobRequirements } from "./job-parser.js";
+import { calculateTotalExperience } from "./experience.js";
 
 /**
  * Interface for cover letter data
@@ -70,6 +71,18 @@ export function generateCoverLetter(
 }
 
 /**
+ * Pick a stable option from a list based on a seed string.
+ */
+function pickDeterministic<T>(items: readonly T[], seed: string): T {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = ((hash << 5) - hash) + seed.charCodeAt(i);
+    hash |= 0;
+  }
+  return items[Math.abs(hash) % items.length];
+}
+
+/**
  * Generate opening paragraph
  */
 function generateOpening(jobTitle: string, company: string, hiringManagerName?: string): string {
@@ -81,9 +94,9 @@ function generateOpening(jobTitle: string, company: string, hiringManagerName?: 
     `${greeting},\n\nI was delighted to discover the ${jobTitle} opening at ${company}. Your company's reputation for innovation and excellence aligns perfectly with my career aspirations and professional values.`,
     
     `${greeting},\n\nI am excited to submit my application for the ${jobTitle} role at ${company}. Having researched your organization extensively, I am impressed by your commitment to quality and would welcome the opportunity to contribute to your continued growth.`
-  ];
+  ] as const;
 
-  return openings[Math.floor(Math.random() * openings.length)];
+  return pickDeterministic(openings, `${company}|${jobTitle}|opening`);
 }
 
 /**
@@ -205,9 +218,9 @@ function generateClosing(company: string, jobTitle: string): string {
     `I am excited about the opportunity to bring my skills and enthusiasm to the ${jobTitle} role at ${company}. I look forward to discussing how I can contribute to your team's goals and would appreciate the chance to speak with you further about this position.`,
     
     `Thank you for taking the time to review my application. I am confident that my experience and dedication make me a strong candidate for the ${jobTitle} position, and I would be thrilled to discuss how I can contribute to ${company}'s continued growth and success.`
-  ];
+  ] as const;
 
-  return closings[Math.floor(Math.random() * closings.length)];
+  return pickDeterministic(closings, `${company}|${jobTitle}|closing`);
 }
 
 /**
@@ -229,24 +242,11 @@ function generateSignature(personalInfo: UserProfile['personalInfo']): string {
 }
 
 /**
- * Calculate total years of experience
+ * Format cover letter as plain text / markdown suitable for PDF rendering.
+ * Keeps cover-letter structure only — no CV section headings.
  */
-function calculateTotalExperience(experience: UserProfile['experience']): number {
-  if (!experience || experience.length === 0) return 0;
-
-  let totalMonths = 0;
-  experience.forEach(exp => {
-    const startDate = new Date(exp.startDate);
-    const endDate = exp.endDate ? new Date(exp.endDate) : new Date();
-    
-    if (!isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
-      const months = (endDate.getFullYear() - startDate.getFullYear()) * 12 + 
-                    (endDate.getMonth() - startDate.getMonth());
-      totalMonths += Math.max(0, months);
-    }
-  });
-
-  return Math.max(1, Math.round(totalMonths / 12));
+export function formatCoverLetterAsMarkdown(coverLetter: CoverLetterData): string {
+  return formatCoverLetterAsText(coverLetter);
 }
 
 /**

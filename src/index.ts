@@ -16,7 +16,8 @@ import {
 import { generateTailoredCV } from "./lib/cv-generator.js";
 import { 
   generateDocument, 
-  formatCVAsMarkdown,
+  generatePdfFromMarkdown,
+  CVDataSchema,
   OutputFormat,
   type CVData,
   type PDFOptions 
@@ -25,13 +26,14 @@ import {
   generateCoverLetter, 
   formatCoverLetterAsText, 
   formatCoverLetterAsHTML,
-  type CoverLetterData 
+  formatCoverLetterAsMarkdown
 } from "./lib/cover-letter-generator.js";
 import { 
   generateEmailTemplate, 
-  EmailTemplateType,
-  type EmailTemplateData 
+  EmailTemplateType
 } from "./lib/email-template-generator.js";
+import { getDefaultOutputPath } from "./lib/output-path.js";
+import { debugLog } from "./lib/debug.js";
 
 /**
  * CV Maker MCP Server
@@ -39,34 +41,6 @@ import {
  * This server provides tools for generating ATS-friendly CVs based on job requirements.
  * It can parse job postings, generate tailored CV content, and create text documents.
  */
-
-/**
- * Get the default output path from environment variables or user's Documents folder
- */
-function getDefaultOutputPath(): string {
-  const envPath = process.env.DEFAULT_OUTPUT_PATH;
-  console.error(`[DEBUG] DEFAULT_OUTPUT_PATH env var: ${envPath}`);
-  console.error(`[DEBUG] All env vars: ${JSON.stringify(process.env, null, 2)}`);
-  
-  if (envPath) {
-    const resolved = path.resolve(envPath.replace(/\//g, path.sep));
-    console.error(`[DEBUG] Resolved output path: ${resolved}`);
-    return resolved;
-  }
-  
-  // Fallback to user's Documents/CVs folder
-  const homeDir = process.env.USERPROFILE || process.env.HOME;
-  if (homeDir) {
-    const fallback = path.join(homeDir, 'Documents', 'CVs');
-    console.error(`[DEBUG] Using fallback path: ${fallback}`);
-    return fallback;
-  }
-  
-  // Final fallback
-  const finalFallback = path.resolve('./generated-cvs');
-  console.error(`[DEBUG] Using final fallback path: ${finalFallback}`);
-  return finalFallback;
-}
 
 const server = new McpServer({
   name: "cv-forge",
@@ -187,8 +161,7 @@ server.registerTool(
         ? args.outputPath 
         : getDefaultOutputPath();
       
-      console.error(`[DEBUG generate_and_save_cv_pdf] Received outputPath: ${args.outputPath}`);
-      console.error(`[DEBUG generate_and_save_cv_pdf] Using outputPath: ${outputPath}`);
+      debugLog(`generate_and_save_cv_pdf outputPath: ${outputPath}`);
       
       // Parse job requirements
       const parsedJobReq = parseJobRequirements(jobRequirements);
@@ -237,7 +210,7 @@ server.registerTool(
   {
     description: "Save CV content as a text file to specified location",
     inputSchema: {
-      cvData: z.any().describe("Tailored CV data object"),
+      cvData: CVDataSchema.describe("Tailored CV data object"),
       outputPath: z.string().describe("Directory path where the CV should be saved"),
       fileName: z.string().optional().describe("Optional custom filename (without extension)")
     }
@@ -284,7 +257,7 @@ server.registerTool(
   {
     description: "Generate and save CV as a professional PDF document",
     inputSchema: {
-      cvData: z.any().describe("Tailored CV data object"),
+      cvData: CVDataSchema.describe("Tailored CV data object"),
       outputPath: z.string().describe("Directory path where the CV should be saved"),
       fileName: z.string().optional().describe("Custom filename (without extension)"),
       pageSize: z.string().optional().describe("PDF page size (e.g., 'A4', 'Letter', 'Legal') - uses PDF_PAGE_SIZE env var if not provided"),
@@ -340,7 +313,7 @@ server.registerTool(
   {
     description: "Generate CV as Markdown format for easy editing and version control",
     inputSchema: {
-      cvData: z.any().describe("Tailored CV data object"),
+      cvData: CVDataSchema.describe("Tailored CV data object"),
       outputPath: z.string().describe("Directory path where the CV should be saved"),
       fileName: z.string().optional().describe("Custom filename (without extension)")
     }
@@ -382,7 +355,7 @@ server.registerTool(
   {
     description: "Generate CV as styled HTML document for web viewing",
     inputSchema: {
-      cvData: z.any().describe("Tailored CV data object"),
+      cvData: CVDataSchema.describe("Tailored CV data object"),
       outputPath: z.string().describe("Directory path where the CV should be saved"),
       fileName: z.string().optional().describe("Custom filename (without extension)")
     }
@@ -548,9 +521,7 @@ server.registerTool(
         ? args.outputPath 
         : getDefaultOutputPath();
       
-      console.error(`[DEBUG generate_cv] Received outputPath: ${args.outputPath}`);
-      console.error(`[DEBUG generate_cv] Using outputPath: ${outputPath}`);
-      console.error(`[DEBUG generate_cv] Format: ${format}`);
+      debugLog(`generate_cv outputPath: ${outputPath}; format: ${format}`);
       
       // Parse job requirements
       const parsedJobReq = parseJobRequirements(jobRequirements);
@@ -567,8 +538,13 @@ server.registerTool(
         case "markdown":
           outputFormat = OutputFormat.MARKDOWN;
           break;
-        default:
+        case "pdf":
           outputFormat = OutputFormat.PDF;
+          break;
+        default: {
+          const _exhaustive: never = format;
+          throw new Error(`Unsupported format: ${_exhaustive}`);
+        }
       }
       
       // Prepare PDF options if generating PDF
@@ -647,8 +623,13 @@ server.registerTool(
         case "markdown":
           outputFormat = OutputFormat.MARKDOWN;
           break;
-        default:
+        case "pdf":
           outputFormat = OutputFormat.PDF;
+          break;
+        default: {
+          const _exhaustive: never = format;
+          throw new Error(`Unsupported format: ${_exhaustive}`);
+        }
       }
       
       // Prepare PDF options if generating PDF
@@ -692,20 +673,26 @@ server.registerTool(
   {
     description: "Debug tool to inspect the structure of CV data",
     inputSchema: {
-      cvData: z.any().describe("Tailored CV data object to inspect")
+      cvData: z.unknown().describe("Tailored CV data object to inspect")
     }
   },
   async (args) => {
     try {
       const { cvData } = args;
+      const record = cvData !== null && typeof cvData === "object"
+        ? cvData as Record<string, unknown>
+        : null;
+      const personalInfo = record && typeof record.personalInfo === "object" && record.personalInfo !== null
+        ? record.personalInfo as Record<string, unknown>
+        : null;
       
       const inspection = {
         dataType: typeof cvData,
         isNull: cvData === null,
         isUndefined: cvData === undefined,
-        keys: cvData ? Object.keys(cvData) : null,
-        personalInfoExists: cvData && cvData.personalInfo !== undefined,
-        personalInfoKeys: cvData && cvData.personalInfo ? Object.keys(cvData.personalInfo) : null,
+        keys: record ? Object.keys(record) : null,
+        personalInfoExists: personalInfo !== null,
+        personalInfoKeys: personalInfo ? Object.keys(personalInfo) : null,
         fullStructure: JSON.stringify(cvData, null, 2)
       };
       
@@ -733,7 +720,7 @@ server.registerTool(
 /**
  * Format CV data as plain text
  */
-function formatCVAsText(cvData: any): string {
+function formatCVAsText(cvData: CVData): string {
   let text = "";
   
   // Header
@@ -771,7 +758,7 @@ function formatCVAsText(cvData: any): string {
   // Experience
   text += "EXPERIENCE\n";
   text += "==========\n";
-  cvData.experience.forEach((exp: any) => {
+  cvData.experience.forEach((exp) => {
     text += `${exp.jobTitle} | ${exp.company}\n`;
     if (exp.location) text += `${exp.location} | `;
     text += `${exp.duration}\n`;
@@ -785,7 +772,7 @@ function formatCVAsText(cvData: any): string {
   // Education
   text += "EDUCATION\n";
   text += "=========\n";
-  cvData.education.forEach((edu: any) => {
+  cvData.education.forEach((edu) => {
     text += `${edu.degree} | ${edu.institution}\n`;
     if (edu.location) text += `${edu.location} | `;
     text += `${edu.graduationYear}`;
@@ -801,7 +788,7 @@ function formatCVAsText(cvData: any): string {
   if (cvData.projects && cvData.projects.length > 0) {
     text += "PROJECTS\n";
     text += "========\n";
-    cvData.projects.forEach((project: any) => {
+    cvData.projects.forEach((project) => {
       text += `${project.name}`;
       if (project.url) text += ` (${project.url})`;
       text += "\n";
@@ -834,7 +821,7 @@ server.registerTool(
         ? args.outputPath 
         : getDefaultOutputPath();
       
-      console.error(`[DEBUG draft_cv_pdf] Using outputPath: ${outputPath}`);
+      debugLog(`draft_cv_pdf outputPath: ${outputPath}`);
       
       // Parse job requirements
       const parsedJobReq = parseJobRequirements(jobRequirements);
@@ -969,47 +956,18 @@ server.registerTool(
       const managerName = hiringManagerName || parsedJobReq.hiringManagerName;
       const emailAddress = parsedJobReq.contactEmails?.[0];
       
-      // Generate cover letter
+      // Generate cover letter and render via dedicated cover-letter PDF pipeline
       const coverLetter = generateCoverLetter(userProfile, parsedJobReq, managerName, emailAddress);
-      
-      // Convert to HTML for PDF generation
-      const htmlContent = formatCoverLetterAsHTML(coverLetter);
-      
-      // Create a temporary HTML file for PDF conversion
-      const tempHtmlPath = path.join(require('os').tmpdir(), `cover-letter-${Date.now()}.html`);
-      await fs.writeFile(tempHtmlPath, htmlContent, 'utf-8');
-      
-      // Prepare PDF options
       const pdfOptions: PDFOptions = {
         pageSize,
         margins
       };
-      
-      // Create a minimal cover letter data structure for the document generator
-      const coverLetterForPdf = {
-        personalInfo: coverLetter.personalInfo,
-        summary: formatCoverLetterAsText(coverLetter),
-        experience: [],
-        education: [],
-        skills: { technical: [] }
-      };
-      
-      // Generate PDF using existing document generator with markdown content
-      const markdownContent = `# Cover Letter\n\n${formatCoverLetterAsText(coverLetter)}`;
-      const filePath = await generateDocument(
-        { ...coverLetterForPdf, summary: markdownContent },
+      const filePath = await generatePdfFromMarkdown(
+        formatCoverLetterAsMarkdown(coverLetter),
         outputPath,
         fileName,
-        OutputFormat.PDF,
         pdfOptions
       );
-      
-      // Clean up temporary file
-      try {
-        await fs.unlink(tempHtmlPath);
-      } catch (cleanupError) {
-        // Ignore cleanup errors
-      }
       
       let successMessage = `✅ Cover letter successfully generated and saved to: ${filePath}`;
       if (emailAddress) {
@@ -1157,22 +1115,12 @@ server.registerTool(
       );
       results.push(`📄 CV saved to: ${cvFilePath}`);
       
-      // 2. Generate Cover Letter PDF
+      // 2. Generate Cover Letter PDF via dedicated pipeline (not the CV formatter)
       const coverLetter = generateCoverLetter(userProfile, parsedJobReq, managerName, emailAddress);
-      const coverLetterMarkdown = `# Cover Letter\n\n${formatCoverLetterAsText(coverLetter)}`;
-      const coverLetterData = {
-        personalInfo: coverLetter.personalInfo,
-        summary: coverLetterMarkdown,
-        experience: [],
-        education: [],
-        skills: { technical: [] }
-      };
-      
-      const coverLetterFilePath = await generateDocument(
-        coverLetterData,
+      const coverLetterFilePath = await generatePdfFromMarkdown(
+        formatCoverLetterAsMarkdown(coverLetter),
         outputPath,
-        `${baseFileName}_Cover_Letter`,
-        OutputFormat.PDF
+        `${baseFileName}_Cover_Letter`
       );
       results.push(`📝 Cover letter saved to: ${coverLetterFilePath}`);
       
